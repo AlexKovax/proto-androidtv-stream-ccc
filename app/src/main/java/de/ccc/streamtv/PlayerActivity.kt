@@ -64,6 +64,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var tvHudRoom: TextView
     private lateinit var tvHudTitle: TextView
     private lateinit var tvHudMeta: TextView
+    private lateinit var tvHudNext: TextView
     private lateinit var tvHudLiveBadge: TextView
     private lateinit var roomPillsContainer: LinearLayout
     private lateinit var btnAudioTrack: TextView
@@ -96,6 +97,7 @@ class PlayerActivity : AppCompatActivity() {
         tvHudRoom = findViewById(R.id.tvHudRoom)
         tvHudTitle = findViewById(R.id.tvHudTitle)
         tvHudMeta = findViewById(R.id.tvHudMeta)
+        tvHudNext = findViewById(R.id.tvHudNext)
         tvHudLiveBadge = findViewById(R.id.tvHudLiveBadge)
         roomPillsContainer = findViewById(R.id.roomPillsContainer)
         btnAudioTrack = findViewById(R.id.btnAudioTrack)
@@ -342,11 +344,7 @@ class PlayerActivity : AppCompatActivity() {
             tvHudLiveBadge.text = getString(R.string.pause_badge)
             tvHudLiveBadge.setBackgroundResource(R.drawable.bg_pause_badge)
             tvHudTitle.text = cur.title
-            tvHudMeta.text = if (next != null) {
-                "${getString(R.string.next_prefix)} ${next.tstart} · ${next.title}"
-            } else {
-                cur.timeRange
-            }
+            tvHudMeta.text = cur.timeRange
         } else if (cur != null) {
             tvHudLiveBadge.text = getString(R.string.live_badge)
             tvHudLiveBadge.setBackgroundResource(R.drawable.bg_live_badge)
@@ -361,6 +359,18 @@ class PlayerActivity : AppCompatActivity() {
             tvHudLiveBadge.setBackgroundResource(R.drawable.bg_live_badge)
             tvHudTitle.text = getString(R.string.no_talk_info)
             tvHudMeta.text = room.display
+        }
+
+        if (next != null) {
+            val timePart = if (next.tstart.isNotBlank()) " ${next.tstart}" else ""
+            val details = listOfNotNull(
+                next.title.takeIf { it.isNotBlank() },
+                next.speaker.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            tvHudNext.text = "${getString(R.string.next_prefix)}$timePart · $details"
+            tvHudNext.visibility = View.VISIBLE
+        } else {
+            tvHudNext.visibility = View.GONE
         }
     }
 
