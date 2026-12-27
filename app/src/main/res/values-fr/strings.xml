@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CCC Live</string>
+    <string name="main_halls">Salles principales</string>
+    <string name="loading_streams">Chargement des flux en direct…</string>
+    <string name="error_loading">Impossible de charger les flux</string>
+    <string name="retry">Réessayer</string>
+    <string name="refresh">Actualiser</string>
+    <string name="live_badge">LIVE</string>
+    <string name="pause_badge">PAUSE</string>
+    <string name="paused_badge">EN PAUSE</string>
+    <string name="now_badge">EN COURS</string>
+    <string name="next_prefix">À suivre</string>
+    <string name="no_talk_info">Flux en direct</string>
+    <string name="audio_prefix">Audio</string>
+    <string name="quality_prefix">Qualité</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_auto_menu">Auto (adaptatif)</string>
+    <string name="quality_1080_menu">1080p (Full HD)</string>
+    <string name="quality_576_menu">576p (SD)</string>
+    <string name="reload_live">Direct</string>
+    <string name="schedule_button">Programme</string>
+    <string name="schedule_loading">Chargement du programme du jour…</string>
+    <string name="schedule_empty">Aucune conférence prévue aujourd\'hui dans cette salle.</string>
+    <string name="schedule_error">Impossible de charger le programme</string>
+    <string name="schedule_day_header">%1$s · Jour %2$d (%3$s)</string>
+    <string name="schedule_hint">Haut/Bas : parcourir · Retour : fermer</string>
+    <string name="remaining_min">%1$d min rest.</string>
+    <string name="remaining_less_than_min">&lt;1 min rest.</string>
+    <string name="reconnecting">Reconnexion au flux…</string>
+    <string name="footer_hint">Flèches : choisir une salle  ·  OK : regarder  ·  Lecteur : OK pour salles, audio, qualité &amp; programme</string>
+</resources>

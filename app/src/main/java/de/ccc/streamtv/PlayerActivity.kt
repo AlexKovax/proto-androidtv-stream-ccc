@@ -6,6 +6,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
@@ -38,12 +40,13 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_ROOM_SLUG = "extra_room_slug"
         private const val HUD_TIMEOUT_MS = 6_000L
         private const val DROPDOWN_TIMEOUT_MS = 10_000L
+        private const val LIVE_DELAY_THRESHOLD_MS = 15_000L
     }
 
-    private enum class QualityMode(val shortLabel: String, val menuLabel: String) {
-        AUTO("Auto", "Auto (adaptatif)"),
-        HD_1080("1080p", "1080p (Full HD)"),
-        SD_576("576p", "576p (SD)"),
+    private enum class QualityMode(val shortLabelRes: Int?, val fixedLabel: String?, val menuLabelRes: Int) {
+        AUTO(R.string.quality_auto, null, R.string.quality_auto_menu),
+        HD_1080(null, "1080p", R.string.quality_1080_menu),
+        SD_576(null, "576p", R.string.quality_576_menu),
     }
 
     private data class AudioOption(
@@ -56,6 +59,8 @@ class PlayerActivity : AppCompatActivity() {
     private var hudHideJob: Job? = null
     private var reconnectJob: Job? = null
     private var metadataJob: Job? = null
+    private var liveTickerJob: Job? = null
+    private var scheduleLoadJob: Job? = null
 
     private lateinit var playerView: PlayerView
     private lateinit var statusBanner: View
@@ -64,16 +69,24 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var tvHudRoom: TextView
     private lateinit var tvHudTitle: TextView
     private lateinit var tvHudMeta: TextView
+    private lateinit var pbHudProgress: ProgressBar
     private lateinit var tvHudNext: TextView
     private lateinit var tvHudLiveBadge: TextView
     private lateinit var roomPillsContainer: LinearLayout
     private lateinit var btnAudioTrack: TextView
     private lateinit var btnQuality: TextView
+    private lateinit var btnSchedule: TextView
     private lateinit var btnReload: TextView
     private lateinit var tvStreamStats: TextView
     private lateinit var dropdownPanel: LinearLayout
     private lateinit var tvDropdownTitle: TextView
     private lateinit var dropdownItemsContainer: LinearLayout
+    private lateinit var scheduleDrawer: LinearLayout
+    private lateinit var tvScheduleHeader: TextView
+    private lateinit var scheduleLoading: View
+    private lateinit var tvScheduleStatus: TextView
+    private lateinit var scheduleScroll: ScrollView
+    private lateinit var scheduleListContainer: LinearLayout
 
     private var player: ExoPlayer? = null
     private var rooms: List<RoomStream> = emptyList()
@@ -97,16 +110,24 @@ class PlayerActivity : AppCompatActivity() {
         tvHudRoom = findViewById(R.id.tvHudRoom)
         tvHudTitle = findViewById(R.id.tvHudTitle)
         tvHudMeta = findViewById(R.id.tvHudMeta)
+        pbHudProgress = findViewById(R.id.pbHudProgress)
         tvHudNext = findViewById(R.id.tvHudNext)
         tvHudLiveBadge = findViewById(R.id.tvHudLiveBadge)
         roomPillsContainer = findViewById(R.id.roomPillsContainer)
         btnAudioTrack = findViewById(R.id.btnAudioTrack)
         btnQuality = findViewById(R.id.btnQuality)
+        btnSchedule = findViewById(R.id.btnSchedule)
         btnReload = findViewById(R.id.btnReload)
         tvStreamStats = findViewById(R.id.tvStreamStats)
         dropdownPanel = findViewById(R.id.dropdownPanel)
         tvDropdownTitle = findViewById(R.id.tvDropdownTitle)
         dropdownItemsContainer = findViewById(R.id.dropdownItemsContainer)
+        scheduleDrawer = findViewById(R.id.scheduleDrawer)
+        tvScheduleHeader = findViewById(R.id.tvScheduleHeader)
+        scheduleLoading = findViewById(R.id.scheduleLoading)
+        tvScheduleStatus = findViewById(R.id.tvScheduleStatus)
+        scheduleScroll = findViewById(R.id.scheduleScroll)
+        scheduleListContainer = findViewById(R.id.scheduleListContainer)
 
         btnAudioTrack.setOnClickListener {
             openAudioDropdown()
@@ -114,9 +135,13 @@ class PlayerActivity : AppCompatActivity() {
         btnQuality.setOnClickListener {
             openQualityDropdown()
         }
+        btnSchedule.setOnClickListener {
+            openScheduleDrawer()
+        }
         btnReload.setOnClickListener {
             closeDropdown(restoreFocus = false)
-            currentRoom?.let { playRoom(it) }
+            closeScheduleDrawer(restoreFocus = false)
+            jumpToLiveOrReload()
             scheduleHudHide()
         }
 
@@ -152,12 +177,15 @@ class PlayerActivity : AppCompatActivity() {
             initPlayerAndPlay()
         }
         startMetadataRefresh()
+        startLiveTicker()
     }
 
     override fun onStop() {
         super.onStop()
         metadataJob?.cancel()
+        liveTickerJob?.cancel()
         reconnectJob?.cancel()
+        scheduleLoadJob?.cancel()
         releasePlayer()
     }
 
@@ -176,6 +204,11 @@ class PlayerActivity : AppCompatActivity() {
                         Player.STATE_ENDED -> scheduleReconnect()
                         Player.STATE_IDLE -> Unit
                     }
+                    updateLiveStatusBadge()
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    updateLiveStatusBadge()
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -209,6 +242,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun playRoom(room: RoomStream) {
         reconnectJob?.cancel()
         closeDropdown(restoreFocus = false)
+        closeScheduleDrawer(restoreFocus = false)
         currentRoom = room
         audioOptions = emptyList()
         selectedAudioIndex = 0
@@ -235,12 +269,41 @@ class PlayerActivity : AppCompatActivity() {
         exo.playWhenReady = true
     }
 
+    private fun jumpToLiveOrReload() {
+        val exo = player
+        val room = currentRoom ?: return
+        if (exo != null && exo.playbackState == Player.STATE_READY && exo.isCurrentMediaItemLive) {
+            val offset = exo.currentLiveOffset
+            val behindLive = offset != C.TIME_UNSET && offset > 10_000L
+            if (!exo.isPlaying || behindLive) {
+                exo.seekToDefaultPosition()
+                exo.play()
+                updateLiveStatusBadge()
+                return
+            }
+        }
+        playRoom(room)
+    }
+
     private fun scheduleReconnect() {
         reconnectJob?.cancel()
         showStatus(getString(R.string.reconnecting))
         reconnectJob = scope.launch {
             delay(3_000L)
             currentRoom?.let { playRoom(it) }
+        }
+    }
+
+    private fun startLiveTicker() {
+        liveTickerJob?.cancel()
+        liveTickerJob = scope.launch {
+            while (isActive) {
+                if (hudOverlay.visibility == View.VISIBLE) {
+                    updateLiveStatusBadge()
+                    currentRoom?.let { updateHudProgressAndMeta(it) }
+                }
+                delay(1_000L)
+            }
         }
     }
 
@@ -288,6 +351,7 @@ class PlayerActivity : AppCompatActivity() {
 
             card.setOnClickListener {
                 closeDropdown(restoreFocus = false)
+                closeScheduleDrawer(restoreFocus = false)
                 val latestRoom = rooms.firstOrNull { it.slug == room.slug } ?: room
                 if (currentRoom?.slug != latestRoom.slug) {
                     playRoom(latestRoom)
@@ -338,29 +402,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateHudMetadata(room: RoomStream) {
         tvHudRoom.text = room.display
-        val cur = room.currentTalk
-        val next = room.nextTalk
-        if (cur != null && cur.isPause) {
-            tvHudLiveBadge.text = getString(R.string.pause_badge)
-            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_pause_badge)
-            tvHudTitle.text = cur.title
-            tvHudMeta.text = cur.timeRange
-        } else if (cur != null) {
-            tvHudLiveBadge.text = getString(R.string.live_badge)
-            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_live_badge)
-            tvHudTitle.text = cur.title
-            tvHudMeta.text = listOfNotNull(
-                cur.timeRange.takeIf { it.isNotBlank() },
-                cur.speaker.takeIf { it.isNotBlank() },
-                cur.track.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
-        } else {
-            tvHudLiveBadge.text = getString(R.string.live_badge)
-            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_live_badge)
-            tvHudTitle.text = getString(R.string.no_talk_info)
-            tvHudMeta.text = room.display
-        }
+        updateHudProgressAndMeta(room)
 
+        val next = room.nextTalk
         if (next != null) {
             val timePart = if (next.tstart.isNotBlank()) " ${next.tstart}" else ""
             val details = listOfNotNull(
@@ -372,6 +416,82 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             tvHudNext.visibility = View.GONE
         }
+
+        updateLiveStatusBadge()
+    }
+
+    private fun updateHudProgressAndMeta(room: RoomStream) {
+        val cur = room.currentTalk
+        val nowSec = System.currentTimeMillis() / 1000L
+        val progress = cur?.progressFraction(nowSec)
+        val remText = formatRemaining(cur?.remainingMinutes(nowSec))
+
+        if (progress != null) {
+            pbHudProgress.visibility = View.VISIBLE
+            pbHudProgress.progressDrawable = ContextCompat.getDrawable(
+                this,
+                if (cur.isPause) R.drawable.progress_talk_pause else R.drawable.progress_talk_live,
+            )
+            pbHudProgress.progress = (progress * 1000f).toInt()
+        } else {
+            pbHudProgress.visibility = View.GONE
+        }
+
+        if (cur != null && cur.isPause) {
+            tvHudTitle.text = cur.title
+            tvHudMeta.text = listOfNotNull(
+                cur.timeRange.takeIf { it.isNotBlank() },
+                remText,
+            ).joinToString(" · ")
+        } else if (cur != null) {
+            tvHudTitle.text = cur.title
+            tvHudMeta.text = listOfNotNull(
+                cur.timeRange.takeIf { it.isNotBlank() },
+                remText,
+                cur.speaker.takeIf { it.isNotBlank() },
+                cur.track.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+        } else {
+            tvHudTitle.text = getString(R.string.no_talk_info)
+            tvHudMeta.text = room.display
+        }
+    }
+
+    private fun updateLiveStatusBadge() {
+        val exo = player
+        val cur = currentRoom?.currentTalk
+        if (exo != null && exo.playbackState == Player.STATE_READY && !exo.isPlaying) {
+            tvHudLiveBadge.text = getString(R.string.paused_badge)
+            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_paused_badge)
+            return
+        }
+        if (exo != null && exo.isCurrentMediaItemLive) {
+            val offsetMs = exo.currentLiveOffset
+            if (offsetMs != C.TIME_UNSET && offsetMs > LIVE_DELAY_THRESHOLD_MS) {
+                val totalSec = (offsetMs / 1000L).toInt()
+                val label = if (totalSec >= 60) {
+                    "-${totalSec / 60}m${(totalSec % 60).toString().padStart(2, '0')}s"
+                } else {
+                    "-${totalSec}s"
+                }
+                tvHudLiveBadge.text = label
+                tvHudLiveBadge.setBackgroundResource(R.drawable.bg_paused_badge)
+                return
+            }
+        }
+        if (cur != null && cur.isPause) {
+            tvHudLiveBadge.text = getString(R.string.pause_badge)
+            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_pause_badge)
+        } else {
+            tvHudLiveBadge.text = getString(R.string.live_badge)
+            tvHudLiveBadge.setBackgroundResource(R.drawable.bg_live_badge)
+        }
+    }
+
+    private fun formatRemaining(remMin: Int?): String? {
+        if (remMin == null || remMin <= 0) return null
+        return if (remMin == 1) getString(R.string.remaining_less_than_min)
+        else getString(R.string.remaining_min, remMin)
     }
 
     private fun refreshAudioOptions(tracks: Tracks) {
@@ -398,6 +518,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun openAudioDropdown() {
+        closeScheduleDrawer(restoreFocus = false)
         if (dropdownPanel.visibility == View.VISIBLE && dropdownAnchor === btnAudioTrack) {
             closeDropdown(restoreFocus = true)
             return
@@ -437,6 +558,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun openQualityDropdown() {
+        closeScheduleDrawer(restoreFocus = false)
         if (dropdownPanel.visibility == View.VISIBLE && dropdownAnchor === btnQuality) {
             closeDropdown(restoreFocus = true)
             return
@@ -445,7 +567,7 @@ class PlayerActivity : AppCompatActivity() {
         openDropdown(
             anchor = btnQuality,
             title = getString(R.string.quality_prefix),
-            items = modes.map { it.menuLabel },
+            items = modes.map { getString(it.menuLabelRes) },
             selectedIndex = qualityMode.ordinal,
         ) { index ->
             qualityMode = modes[index]
@@ -472,7 +594,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateQualityLabel() {
-        btnQuality.text = "${getString(R.string.quality_prefix)} : ${qualityMode.shortLabel} ▾"
+        val shortText = qualityMode.shortLabelRes?.let { getString(it) } ?: qualityMode.fixedLabel.orEmpty()
+        btnQuality.text = "${getString(R.string.quality_prefix)} : $shortText ▾"
     }
 
     private fun openDropdown(
@@ -554,6 +677,161 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun openScheduleDrawer() {
+        closeDropdown(restoreFocus = false)
+        if (scheduleDrawer.visibility == View.VISIBLE) {
+            closeScheduleDrawer(restoreFocus = true)
+            return
+        }
+        val room = currentRoom ?: return
+        val scheduleUrl = StreamRepository.latest?.scheduleUrl.orEmpty()
+
+        hudHideJob?.cancel()
+        scheduleDrawer.visibility = View.VISIBLE
+        tvScheduleHeader.text = room.display.uppercase()
+        scheduleLoading.visibility = View.VISIBLE
+        tvScheduleStatus.visibility = View.GONE
+        scheduleScroll.visibility = View.GONE
+        scheduleListContainer.removeAllViews()
+
+        scheduleLoadJob?.cancel()
+        scheduleLoadJob = scope.launch {
+            try {
+                val days = ScheduleRepository.getDays(scheduleUrl)
+                val nowSec = System.currentTimeMillis() / 1000L
+                val activeDay = ScheduleRepository.selectActiveDay(days, nowSec)
+                if (activeDay == null) {
+                    showScheduleMessage(getString(R.string.schedule_empty))
+                    return@launch
+                }
+                tvScheduleHeader.text = getString(
+                    R.string.schedule_day_header,
+                    room.display.uppercase(),
+                    activeDay.index,
+                    activeDay.date,
+                )
+                val events = ScheduleRepository.eventsForRoom(activeDay, room)
+                if (events.isEmpty()) {
+                    showScheduleMessage(getString(R.string.schedule_empty))
+                    return@launch
+                }
+                renderScheduleEvents(events, nowSec)
+            } catch (e: Exception) {
+                showScheduleMessage("${getString(R.string.schedule_error)}\n${e.message ?: ""}".trim())
+            }
+        }
+    }
+
+    private fun showScheduleMessage(message: String) {
+        scheduleLoading.visibility = View.GONE
+        scheduleScroll.visibility = View.GONE
+        tvScheduleStatus.visibility = View.VISIBLE
+        tvScheduleStatus.text = message
+    }
+
+    private fun renderScheduleEvents(events: List<ScheduleEvent>, nowSec: Long) {
+        scheduleLoading.visibility = View.GONE
+        tvScheduleStatus.visibility = View.GONE
+        scheduleScroll.visibility = View.VISIBLE
+        scheduleListContainer.removeAllViews()
+
+        val inflater = LayoutInflater.from(this)
+        val itemViews = mutableListOf<View>()
+        var focusIndex = -1
+
+        events.forEachIndexed { idx, ev ->
+            val row = inflater.inflate(R.layout.item_schedule_event, scheduleListContainer, false)
+            row.id = View.generateViewId()
+
+            val isNow = ev.startEpochSec > 0L && nowSec in ev.startEpochSec until ev.endEpochSec
+            val isPast = ev.endEpochSec > 0L && nowSec >= ev.endEpochSec
+
+            if (isNow) {
+                focusIndex = idx
+            } else if (focusIndex == -1 && !isPast) {
+                focusIndex = idx
+            }
+
+            row.isSelected = isNow
+            row.alpha = if (isPast) 0.55f else 1.0f
+
+            row.findViewById<TextView>(R.id.tvSchedTime).text = ev.startTime
+            row.findViewById<TextView>(R.id.tvSchedDuration).text =
+                if (ev.durationMinutes > 0) "${ev.durationMinutes}m" else ""
+
+            val tvLang = row.findViewById<TextView>(R.id.tvSchedLang)
+            if (ev.language.isNotBlank()) {
+                tvLang.visibility = View.VISIBLE
+                tvLang.text = ev.language
+            } else {
+                tvLang.visibility = View.GONE
+            }
+
+            row.findViewById<View>(R.id.tvSchedNow).visibility = if (isNow) View.VISIBLE else View.GONE
+            row.findViewById<TextView>(R.id.tvSchedTitle).text = ev.title
+
+            val tvSpeakers = row.findViewById<TextView>(R.id.tvSchedSpeakers)
+            val metaLine = listOfNotNull(
+                ev.speakers.takeIf { it.isNotBlank() },
+                ev.track.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (metaLine.isNotBlank()) {
+                tvSpeakers.visibility = View.VISIBLE
+                tvSpeakers.text = metaLine
+            } else {
+                tvSpeakers.visibility = View.GONE
+            }
+
+            val tvAbstract = row.findViewById<TextView>(R.id.tvSchedAbstract)
+            if (ev.abstractText.isNotBlank()) {
+                tvAbstract.visibility = View.VISIBLE
+                tvAbstract.text = ev.abstractText
+            } else {
+                tvAbstract.visibility = View.GONE
+            }
+
+            row.setOnFocusChangeListener { v, hasFocus ->
+                if (hasFocus) {
+                    v.alpha = 1.0f
+                    tvAbstract.maxLines = 4
+                } else {
+                    v.alpha = if (isPast) 0.55f else 1.0f
+                    tvAbstract.maxLines = 2
+                }
+            }
+
+            itemViews.add(row)
+            scheduleListContainer.addView(row)
+        }
+
+        // Trap D-pad cleanly inside the schedule drawer
+        itemViews.forEachIndexed { idx, view ->
+            view.nextFocusLeftId = view.id
+            view.nextFocusRightId = view.id
+            view.nextFocusUpId = if (idx == 0) view.id else itemViews[idx - 1].id
+            view.nextFocusDownId = if (idx == itemViews.lastIndex) view.id else itemViews[idx + 1].id
+        }
+
+        val targetIdx = if (focusIndex >= 0) focusIndex else 0
+        val targetView = itemViews.getOrNull(targetIdx)
+        targetView?.post {
+            scheduleScroll.smoothScrollTo(0, (targetView.top - dpToPx(24)).coerceAtLeast(0))
+            targetView.requestFocus()
+        }
+    }
+
+    private fun closeScheduleDrawer(restoreFocus: Boolean) {
+        scheduleLoadJob?.cancel()
+        if (scheduleDrawer.visibility == View.VISIBLE) {
+            scheduleDrawer.visibility = View.GONE
+            scheduleListContainer.removeAllViews()
+            if (restoreFocus && hudOverlay.visibility == View.VISIBLE) {
+                btnSchedule.post { btnSchedule.requestFocus() }
+                scheduleHudHide()
+            }
+        }
+    }
+
     private fun zapRoom(delta: Int) {
         if (rooms.size <= 1) return
         val idx = rooms.indexOfFirst { it.slug == currentRoom?.slug }.coerceAtLeast(0)
@@ -564,6 +842,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showHud(focusCurrentRoom: Boolean) {
         hudOverlay.visibility = View.VISIBLE
+        updateLiveStatusBadge()
+        currentRoom?.let { updateHudProgressAndMeta(it) }
         if (focusCurrentRoom) {
             val card = currentRoom?.slug?.let { roomCardViews[it] } ?: btnAudioTrack
             card.post { card.requestFocus() }
@@ -574,11 +854,13 @@ class PlayerActivity : AppCompatActivity() {
     private fun hideHud() {
         hudHideJob?.cancel()
         closeDropdown(restoreFocus = false)
+        closeScheduleDrawer(restoreFocus = false)
         hudOverlay.visibility = View.GONE
     }
 
     private fun scheduleHudHide() {
         hudHideJob?.cancel()
+        if (scheduleDrawer.visibility == View.VISIBLE) return
         val timeout = if (dropdownPanel.visibility == View.VISIBLE) DROPDOWN_TIMEOUT_MS else HUD_TIMEOUT_MS
         hudHideJob = scope.launch {
             delay(timeout)
@@ -617,6 +899,10 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
+                    if (scheduleDrawer.visibility == View.VISIBLE) {
+                        closeScheduleDrawer(restoreFocus = true)
+                        return true
+                    }
                     if (dropdownPanel.visibility == View.VISIBLE) {
                         closeDropdown(restoreFocus = true)
                         scheduleHudHide()

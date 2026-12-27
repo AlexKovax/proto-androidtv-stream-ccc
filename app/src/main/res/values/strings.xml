@@ -1,18 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CCC Live</string>
-    <string name="loading_streams">Chargement des flux en direct…</string>
-    <string name="error_loading">Impossible de charger les flux</string>
-    <string name="retry">Réessayer</string>
-    <string name="refresh">Actualiser</string>
+    <string name="main_halls">Main Halls</string>
+    <string name="loading_streams">Loading live streams…</string>
+    <string name="error_loading">Unable to load streams</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Refresh</string>
     <string name="live_badge">LIVE</string>
-    <string name="pause_badge">PAUSE</string>
-    <string name="next_prefix">À suivre</string>
-    <string name="no_talk_info">Flux en direct</string>
+    <string name="pause_badge">BREAK</string>
+    <string name="paused_badge">PAUSED</string>
+    <string name="now_badge">NOW</string>
+    <string name="next_prefix">Up next</string>
+    <string name="no_talk_info">Live stream</string>
     <string name="audio_prefix">Audio</string>
-    <string name="quality_prefix">Qualité</string>
+    <string name="quality_prefix">Quality</string>
     <string name="quality_auto">Auto</string>
-    <string name="reload_live">Direct</string>
-    <string name="reconnecting">Reconnexion au flux…</string>
-    <string name="footer_hint">Flèches : choisir une salle  ·  OK : regarder  ·  Dans le lecteur : OK pour audio / qualité / zapping</string>
+    <string name="quality_auto_menu">Auto (adaptive)</string>
+    <string name="quality_1080_menu">1080p (Full HD)</string>
+    <string name="quality_576_menu">576p (SD)</string>
+    <string name="reload_live">Live</string>
+    <string name="schedule_button">Schedule</string>
+    <string name="schedule_loading">Loading today\'s schedule…</string>
+    <string name="schedule_empty">No talks scheduled today for this hall.</string>
+    <string name="schedule_error">Unable to load schedule</string>
+    <string name="schedule_day_header">%1$s · Day %2$d (%3$s)</string>
+    <string name="schedule_hint">Up/Down: browse · Back: close</string>
+    <string name="remaining_min">%1$d min left</string>
+    <string name="remaining_less_than_min">&lt;1 min left</string>
+    <string name="reconnecting">Reconnecting to stream…</string>
+    <string name="footer_hint">Arrows: pick a hall  ·  OK: watch  ·  In player: OK for halls, audio, quality &amp; schedule</string>
 </resources>

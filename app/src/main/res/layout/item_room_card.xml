@@ -58,6 +58,16 @@
             android:textColor="@color/text_primary"
             android:textSize="10sp"
             android:textStyle="bold" />
+
+        <ProgressBar
+            android:id="@+id/pbTalkProgress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom"
+            android:max="1000"
+            android:progressDrawable="@drawable/progress_talk_live"
+            android:visibility="gone" />
     </FrameLayout>
 
     <LinearLayout

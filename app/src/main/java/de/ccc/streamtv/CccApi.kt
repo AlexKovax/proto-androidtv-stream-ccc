@@ -30,7 +30,7 @@ object CccApi {
         return try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw IllegalStateException("HTTP $code from $urlString")
+                throw IllegalStateException("HTTP $code")
             }
             BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
         } finally {
@@ -41,7 +41,7 @@ object CccApi {
     internal fun parseMainHalls(jsonText: String): ConferenceStreams {
         val conferences = JSONArray(jsonText)
         if (conferences.length() == 0) {
-            throw IllegalStateException("Aucune conférence active trouvée")
+            throw IllegalStateException("No active conference found")
         }
 
         var selectedConf: JSONObject = conferences.getJSONObject(0)
@@ -55,6 +55,7 @@ object CccApi {
 
         val confTitle = selectedConf.optString("conference", "CCC Live")
         val confSlug = selectedConf.optString("slug", "")
+        val scheduleUrl = selectedConf.optString("schedule", "")
         val groups = selectedConf.optJSONArray("groups") ?: JSONArray()
 
         var mainGroup: JSONObject? = null
@@ -75,6 +76,7 @@ object CccApi {
         for (i in 0 until roomsArray.length()) {
             val r = roomsArray.getJSONObject(i)
             val slug = r.optString("slug", "room-$i")
+            val scheduleName = r.optString("schedulename", slug).ifBlank { slug }
             val display = r.optString("display", slug).ifBlank { slug }
             val streamKey = r.optString("stream", "")
             val poster = r.optString("poster", "").ifBlank { r.optString("thumb", "") }
@@ -85,6 +87,7 @@ object CccApi {
             rooms.add(
                 RoomStream(
                     slug = slug,
+                    scheduleName = scheduleName,
                     display = display,
                     streamKey = streamKey,
                     hlsUrl = hlsUrl,
@@ -98,6 +101,7 @@ object CccApi {
         return ConferenceStreams(
             conferenceTitle = confTitle,
             conferenceSlug = confSlug,
+            scheduleUrl = scheduleUrl,
             rooms = rooms,
         )
     }
@@ -135,6 +139,8 @@ object CccApi {
             speaker = obj.optString("speaker", "").trim(),
             tstart = obj.optString("tstart", "").trim(),
             tend = obj.optString("tend", "").trim(),
+            startEpochSec = obj.optLong("start", 0L),
+            endEpochSec = obj.optLong("end", 0L),
             track = obj.optString("track", "").trim(),
             isPause = obj.optString("special", "").equals("pause", ignoreCase = true),
         )

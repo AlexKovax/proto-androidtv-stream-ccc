@@ -6,8 +6,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -84,6 +86,7 @@ class MainActivity : AppCompatActivity() {
         clockJob = scope.launch {
             while (isActive) {
                 tvClock.text = clockFormat.format(Date())
+                refreshProgressBarsOnly()
                 delay(15_000L)
             }
         }
@@ -108,8 +111,18 @@ class MainActivity : AppCompatActivity() {
             }
             try {
                 val data = StreamRepository.refresh()
-                val hadCards = cardViewsBySlug.isNotEmpty()
+                val hadCards = cardViewsBySlug.isEmpty().not()
                 renderStreams(data, requestInitialFocus = !hadCards)
+                // Warm up today's schedule cache in the background for instant opening in player
+                if (data.scheduleUrl.isNotBlank()) {
+                    scope.launch {
+                        try {
+                            ScheduleRepository.getDays(data.scheduleUrl)
+                        } catch (_: Exception) {
+                            // Ignore background prefetch errors
+                        }
+                    }
+                }
             } catch (e: Exception) {
                 if (cardViewsBySlug.isEmpty()) {
                     loadingContainer.visibility = View.GONE
@@ -177,12 +190,20 @@ class MainActivity : AppCompatActivity() {
 
         rooms.forEach { room ->
             val card = cardViewsBySlug[room.slug] ?: return@forEach
-            bindCardData(card, room)
+            bindCardData(card, room, reloadThumbnail = true)
         }
 
         if (requestInitialFocus) {
             val target = lastFocusedSlug?.let { cardViewsBySlug[it] } ?: cardViewsBySlug.values.firstOrNull()
             target?.post { target.requestFocus() }
+        }
+    }
+
+    private fun refreshProgressBarsOnly() {
+        val rooms = StreamRepository.latest?.rooms?.take(5) ?: return
+        rooms.forEach { room ->
+            val card = cardViewsBySlug[room.slug] ?: return@forEach
+            bindCardData(card, room, reloadThumbnail = false)
         }
     }
 
@@ -207,10 +228,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindCardData(card: View, room: RoomStream) {
+    private fun bindCardData(card: View, room: RoomStream, reloadThumbnail: Boolean) {
         val ivThumb = card.findViewById<ImageView>(R.id.ivThumb)
         val tvRoomName = card.findViewById<TextView>(R.id.tvRoomName)
         val tvStatusBadge = card.findViewById<TextView>(R.id.tvStatusBadge)
+        val pbTalkProgress = card.findViewById<ProgressBar>(R.id.pbTalkProgress)
         val tvTalkTitle = card.findViewById<TextView>(R.id.tvTalkTitle)
         val tvTalkMeta = card.findViewById<TextView>(R.id.tvTalkMeta)
 
@@ -218,6 +240,22 @@ class MainActivity : AppCompatActivity() {
 
         val cur = room.currentTalk
         val next = room.nextTalk
+        val nowSec = System.currentTimeMillis() / 1000L
+        val progress = cur?.progressFraction(nowSec)
+        val remMin = cur?.remainingMinutes(nowSec)
+
+        if (progress != null) {
+            pbTalkProgress.visibility = View.VISIBLE
+            pbTalkProgress.progressDrawable = ContextCompat.getDrawable(
+                this,
+                if (cur.isPause) R.drawable.progress_talk_pause else R.drawable.progress_talk_live,
+            )
+            pbTalkProgress.progress = (progress * 1000f).toInt()
+        } else {
+            pbTalkProgress.visibility = View.GONE
+        }
+
+        val remText = formatRemaining(remMin)
 
         if (cur != null && cur.isPause) {
             tvStatusBadge.text = getString(R.string.pause_badge)
@@ -227,7 +265,7 @@ class MainActivity : AppCompatActivity() {
                 val timePart = if (next.tstart.isNotBlank()) " ${next.tstart}" else ""
                 "${getString(R.string.next_prefix)}$timePart · ${next.title}"
             } else {
-                cur.timeRange
+                listOfNotNull(cur.timeRange.takeIf { it.isNotBlank() }, remText).joinToString(" · ")
             }
         } else if (cur != null) {
             tvStatusBadge.text = getString(R.string.live_badge)
@@ -235,6 +273,7 @@ class MainActivity : AppCompatActivity() {
             tvTalkTitle.text = cur.title
             val metaParts = listOfNotNull(
                 cur.timeRange.takeIf { it.isNotBlank() },
+                remText,
                 cur.speaker.takeIf { it.isNotBlank() },
                 cur.track.takeIf { it.isNotBlank() && cur.speaker.isBlank() },
             )
@@ -246,14 +285,21 @@ class MainActivity : AppCompatActivity() {
             tvTalkMeta.text = room.display
         }
 
-        // Show cached thumbnail immediately, then refresh fresh frame in background
-        ThumbnailLoader.getCached(room.posterUrl)?.let { ivThumb.setImageBitmap(it) }
-        scope.launch {
-            val bmp = ThumbnailLoader.loadFresh(room.posterUrl)
-            if (bmp != null) {
-                ivThumb.setImageBitmap(bmp)
+        if (reloadThumbnail) {
+            ThumbnailLoader.getCached(room.posterUrl)?.let { ivThumb.setImageBitmap(it) }
+            scope.launch {
+                val bmp = ThumbnailLoader.loadFresh(room.posterUrl)
+                if (bmp != null) {
+                    ivThumb.setImageBitmap(bmp)
+                }
             }
         }
+    }
+
+    private fun formatRemaining(remMin: Int?): String? {
+        if (remMin == null || remMin <= 0) return null
+        return if (remMin == 1) getString(R.string.remaining_less_than_min)
+        else getString(R.string.remaining_min, remMin)
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
