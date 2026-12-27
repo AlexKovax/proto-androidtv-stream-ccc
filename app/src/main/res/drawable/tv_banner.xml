@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Background -->
+    <path
+        android:fillColor="#0B0E14"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Subtle accent frame -->
+    <path
+        android:fillColor="#131B27"
+        android:strokeColor="#223047"
+        android:strokeWidth="2"
+        android:pathData="M18,18 L302,18 A12,12 0 0,1 314,30 L314,150 A12,12 0 0,1 302,162 L18,162 A12,12 0 0,1 6,150 L6,30 A12,12 0 0,1 18,18 Z" />
+    <!-- Left accent bar -->
+    <path
+        android:fillColor="#00E5A0"
+        android:pathData="M6,30 A12,12 0 0,1 18,18 L22,18 L22,162 L18,162 A12,12 0 0,1 6,150 Z" />
+    <!-- Play icon circle -->
+    <path
+        android:fillColor="#1A2638"
+        android:strokeColor="#00E5A0"
+        android:strokeWidth="3"
+        android:pathData="M82,90 m-32,0 a32,32 0 1,0 64,0 a32,32 0 1,0 -64,0" />
+    <path
+        android:fillColor="#00E5A0"
+        android:pathData="M73,74 L101,90 L73,106 Z" />
+    <!-- Live pulse dot -->
+    <path
+        android:fillColor="#FF4D6D"
+        android:pathData="M142,66 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <!-- Geometric "CCC" bars -->
+    <path
+        android:fillColor="#F1F5F9"
+        android:pathData="M162,56 h110 v14 h-110 z" />
+    <path
+        android:fillColor="#00E5A0"
+        android:pathData="M138,84 h144 v12 h-144 z" />
+    <path
+        android:fillColor="#64748B"
+        android:pathData="M138,108 h96 v10 h-96 z" />
+    <path
+        android:fillColor="#2A3A52"
+        android:pathData="M138,128 h42 v8 h-42 z M188,128 h42 v8 h-42 z M238,128 h42 v8 h-42 z" />
+</vector>

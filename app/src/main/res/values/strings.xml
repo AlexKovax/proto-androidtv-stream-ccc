@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CCC Live</string>
+    <string name="loading_streams">Chargement des flux en direct…</string>
+    <string name="error_loading">Impossible de charger les flux</string>
+    <string name="retry">Réessayer</string>
+    <string name="refresh">Actualiser</string>
+    <string name="live_badge">LIVE</string>
+    <string name="pause_badge">PAUSE</string>
+    <string name="next_prefix">À suivre</string>
+    <string name="no_talk_info">Flux en direct</string>
+    <string name="audio_prefix">Audio</string>
+    <string name="quality_prefix">Qualité</string>
+    <string name="quality_auto">Auto</string>
+    <string name="reload_live">Direct</string>
+    <string name="reconnecting">Reconnexion au flux…</string>
+    <string name="footer_hint">Flèches : choisir une salle  ·  OK : regarder  ·  Dans le lecteur : OK pour audio / qualité / zapping</string>
+</resources>

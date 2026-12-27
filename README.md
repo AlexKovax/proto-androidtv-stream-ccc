@@ -1,0 +1,127 @@
+# CCC Live TV
+
+A lightweight, remote-first **Android TV** application to watch the **5 main halls** live streams from the Chaos Communication Congress ([streaming.media.ccc.de](https://streaming.media.ccc.de/)), built and tested for **Xiaomi Mi Box** and compatible with any Android TV / Google TV device (Android 5.0+, API 21+).
+
+Instead of navigating through huge VOD catalogs, the app opens straight onto a single-screen 3+2 grid of the 5 main halls with live preview frames and current talk metadata — press **OK** on your TV remote and you are watching in fullscreen.
+
+---
+
+## Features
+
+- **All 5 Main Halls on one screen** — dynamically fetched from the official C3VOC API (e.g. `access`, `distribute`, `fork`, `inspect`, `modify` for **40C3: Model Citizens**, and automatically adapts to future CCC events).
+- **Live thumbnails & schedule** — displays each room's live preview poster, current talk title, speaker, and time slot (or the upcoming talk during breaks), auto-refreshing every 60 seconds.
+- **Native HLS fullscreen player** — powered by **AndroidX Media3 (ExoPlayer)** with hardware H.264/AAC decoding, HTTP 302 edge-redirect support, screen wake-lock (`keepScreenOn`), and automatic reconnection on transient drops.
+- **Multi-language audio & quality switching** — switch seamlessly between `Native`, `Translated`, and `Translated-2` audio tracks embedded in the C3VOC HLS v6 master playlist, or toggle video quality (`Auto` / `1080p` / `576p`).
+- **Fast room zapping** — jump directly between the 5 halls from the in-player HUD overlay or via `CH+` / `CH-`.
+- **Tiny footprint** — pure Kotlin + Android Views + Media3 (~6.5 MB APK), zero telemetry, zero ads, no bloat.
+
+---
+
+## Remote Controls
+
+### Home Screen (5-Hall Grid)
+
+| Button | Action |
+| --- | --- |
+| **D-Pad (Arrows)** | Move focus between the 5 halls and the **Refresh** button |
+| **OK / Enter** | Start watching the focused hall in fullscreen |
+| **Back** | Exit the app |
+
+### Fullscreen Player
+
+| Button | Action |
+| --- | --- |
+| **OK / Arrows / Menu** | Show the HUD overlay (room zapping bar, audio track, quality, reload) |
+| **CH+ / CH-** | Zap directly to the next / previous main hall |
+| **Play / Pause** | Toggle playback |
+| **Back** | Hide the HUD overlay, or return to the 5-hall grid |
+
+---
+
+## How It Works
+
+The app queries the public, unauthenticated **C3VOC** live stream API:
+
+```
+https://streaming.media.ccc.de/streams/v2.json
+```
+
+1. Selects the currently streaming conference (`isCurrentlyStreaming: true`) and its `Main Halls` group.
+2. Reads each room's live preview image (`poster` / `thumb`), schedule metadata (`talks.current` & `talks.next`), and video HLS URL (`hd-native`, e.g. `https://cdn.c3voc.de/hls/s1/native_hd.m3u8`).
+3. Feeds the HLS v6 master playlist directly to **Media3 ExoPlayer**, which follows the CDN's HTTP 302 redirect to the nearest edge server and exposes both the adaptive video renditions (`1920x1080`, `1024x576`) and the live interpretation audio tracks (`Native`, `Translated`, `Translated-2`).
+
+---
+
+## Build & Sideload
+
+### Prerequisites
+
+- **JDK 17+** (tested with OpenJDK 21)
+- **Android SDK** with platform `android-34`, `build-tools;34.0.0`, and `platform-tools` (`adb`)
+
+### 1. Build the APK
+
+```bash
+git clone https://github.com/AlexKovax/proto-androidtv-stream-ccc.git
+cd proto-androidtv-stream-ccc
+
+# Point Gradle to your local Android SDK (if ANDROID_HOME is not set)
+echo "sdk.dir=$HOME/Android/Sdk" > local.properties
+
+./gradlew assembleDebug
+```
+
+The compiled APK will be generated at:
+
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+### 2. Enable ADB on Your Android TV / Mi Box
+
+1. Go to **Settings → Device Preferences → About** and click **Build** 7 times to unlock Developer Options.
+2. Go to **Settings → Device Preferences → Developer Options** and enable **USB debugging** (on Mi Box / Android TV, this also enables ADB over TCP port `5555`).
+3. Find your TV's local IP address under **Settings → Network & Internet**.
+
+### 3. Sideload & Launch over the Network
+
+```bash
+# Connect to your Android TV (accept the RSA authorization prompt on your TV screen)
+adb connect <TV_IP>:5555
+
+# Install the APK
+adb -s <TV_IP>:5555 install -r app/build/outputs/apk/debug/app-debug.apk
+
+# Launch the app immediately
+adb -s <TV_IP>:5555 shell am start -n de.ccc.streamtv/.MainActivity
+```
+
+Once installed, **CCC Live** also appears natively in your Android TV app drawer with a Leanback TV banner.
+
+---
+
+## Project Structure
+
+```
+app/src/main/
+├── AndroidManifest.xml                   # Leanback TV launcher & permissions
+├── java/de/ccc/streamtv/
+│   ├── CccModels.kt                      # Data models (ConferenceStreams, RoomStream, TalkInfo)
+│   ├── CccApi.kt                         # Client & JSON parser for streams/v2.json
+│   ├── StreamRepository.kt               # Shared in-memory stream state
+│   ├── ThumbnailLoader.kt                # Async live preview image loader with memory cache
+│   ├── MainActivity.kt                   # 5-hall 3+2 TV grid with D-pad focus & auto-refresh
+│   └── PlayerActivity.kt                 # Fullscreen Media3 HLS player, HUD, audio/quality/zapping
+└── res/
+    ├── layout/                           # activity_main.xml, item_room_card.xml, activity_player.xml
+    ├── drawable/                         # TV banner, focus borders, HUD scrims, live/pause badges
+    ├── color/                            # Focus-aware TV pill text colors
+    └── values/                           # Dark TV theme, colors, strings
+```
+
+---
+
+## Credits & License
+
+- Live streams, thumbnails, and metadata are generously provided by the **Chaos Computer Club Video Operation Center ([C3VOC](https://c3voc.de/))** at [streaming.media.ccc.de](https://streaming.media.ccc.de/).
+- This project is released under the **MIT License** — see [LICENSE](LICENSE).
