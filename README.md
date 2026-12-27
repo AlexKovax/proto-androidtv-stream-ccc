@@ -11,8 +11,8 @@ Instead of navigating through huge VOD catalogs, the app opens straight onto a s
 - **All 5 Main Halls on one screen** — dynamically fetched from the official C3VOC API (e.g. `access`, `distribute`, `fork`, `inspect`, `modify` for **40C3: Model Citizens**, and automatically adapts to future CCC events).
 - **Live thumbnails & schedule** — displays each room's live preview poster, current talk title, speaker, and time slot (or the upcoming talk during breaks), auto-refreshing every 60 seconds.
 - **Native HLS fullscreen player** — powered by **AndroidX Media3 (ExoPlayer)** with hardware H.264/AAC decoding, HTTP 302 edge-redirect support, screen wake-lock (`keepScreenOn`), and automatic reconnection on transient drops.
-- **Multi-language audio & quality switching** — switch seamlessly between `Native`, `Translated`, and `Translated-2` audio tracks embedded in the C3VOC HLS v6 master playlist, or toggle video quality (`Auto` / `1080p` / `576p`).
-- **Fast room zapping** — jump directly between the 5 halls from the in-player HUD overlay or via `CH+` / `CH-`.
+- **Multi-language audio & quality dropdowns** — pick directly from an anchored dropdown menu for `Native`, `Translated`, and `Translated-2` audio tracks embedded in the C3VOC HLS v6 master playlist, or choose video quality (`Auto` / `1080p` / `576p`).
+- **Fast room zapping with live talk titles** — the in-player HUD shows all 5 halls with their current talk titles (or upcoming talk during breaks) so you can see what's playing elsewhere and switch in one click (or via `CH+` / `CH-`).
 - **Tiny footprint** — pure Kotlin + Android Views + Media3 (~6.5 MB APK), zero telemetry, zero ads, no bloat.
 
 ---
@@ -31,10 +31,10 @@ Instead of navigating through huge VOD catalogs, the app opens straight onto a s
 
 | Button | Action |
 | --- | --- |
-| **OK / Arrows / Menu** | Show the HUD overlay (room zapping bar, audio track, quality, reload) |
+| **OK / Arrows / Menu** | Show the HUD overlay (5-hall cards with live talk titles, audio & quality dropdowns, reload) |
 | **CH+ / CH-** | Zap directly to the next / previous main hall |
 | **Play / Pause** | Toggle playback |
-| **Back** | Hide the HUD overlay, or return to the 5-hall grid |
+| **Back** | Close open dropdown, hide the HUD overlay, or return to the 5-hall grid |
 
 ---
 
@@ -113,8 +113,8 @@ app/src/main/
 │   ├── MainActivity.kt                   # 5-hall 3+2 TV grid with D-pad focus & auto-refresh
 │   └── PlayerActivity.kt                 # Fullscreen Media3 HLS player, HUD, audio/quality/zapping
 └── res/
-    ├── layout/                           # activity_main.xml, item_room_card.xml, activity_player.xml
-    ├── drawable/                         # TV banner, focus borders, HUD scrims, live/pause badges
+    ├── layout/                           # activity_main.xml, item_room_card.xml, activity_player.xml, item_hud_room.xml
+    ├── drawable/                         # TV banner, focus borders, HUD cards/dropdowns, live/pause badges
     ├── color/                            # Focus-aware TV pill text colors
     └── values/                           # Dark TV theme, colors, strings
 ```

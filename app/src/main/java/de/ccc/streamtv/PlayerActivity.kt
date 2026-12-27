@@ -2,6 +2,7 @@ package de.ccc.streamtv
 
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -35,13 +36,14 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_ROOM_SLUG = "extra_room_slug"
-        private const val HUD_TIMEOUT_MS = 5_500L
+        private const val HUD_TIMEOUT_MS = 6_000L
+        private const val DROPDOWN_TIMEOUT_MS = 10_000L
     }
 
-    private enum class QualityMode(val label: String, val maxHeight: Int?) {
-        AUTO("Auto", null),
-        HD_1080("1080p", 1080),
-        SD_576("576p", 576),
+    private enum class QualityMode(val shortLabel: String, val menuLabel: String) {
+        AUTO("Auto", "Auto (adaptatif)"),
+        HD_1080("1080p", "1080p (Full HD)"),
+        SD_576("576p", "576p (SD)"),
     }
 
     private data class AudioOption(
@@ -68,6 +70,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnQuality: TextView
     private lateinit var btnReload: TextView
     private lateinit var tvStreamStats: TextView
+    private lateinit var dropdownPanel: LinearLayout
+    private lateinit var tvDropdownTitle: TextView
+    private lateinit var dropdownItemsContainer: LinearLayout
 
     private var player: ExoPlayer? = null
     private var rooms: List<RoomStream> = emptyList()
@@ -76,7 +81,8 @@ class PlayerActivity : AppCompatActivity() {
     private var audioOptions: List<AudioOption> = emptyList()
     private var selectedAudioIndex: Int = 0
     private var qualityMode: QualityMode = QualityMode.AUTO
-    private val roomPillViews = linkedMapOf<String, TextView>()
+    private val roomCardViews = linkedMapOf<String, View>()
+    private var dropdownAnchor: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,16 +102,18 @@ class PlayerActivity : AppCompatActivity() {
         btnQuality = findViewById(R.id.btnQuality)
         btnReload = findViewById(R.id.btnReload)
         tvStreamStats = findViewById(R.id.tvStreamStats)
+        dropdownPanel = findViewById(R.id.dropdownPanel)
+        tvDropdownTitle = findViewById(R.id.tvDropdownTitle)
+        dropdownItemsContainer = findViewById(R.id.dropdownItemsContainer)
 
         btnAudioTrack.setOnClickListener {
-            cycleAudioTrack()
-            scheduleHudHide()
+            openAudioDropdown()
         }
         btnQuality.setOnClickListener {
-            cycleQuality()
-            scheduleHudHide()
+            openQualityDropdown()
         }
         btnReload.setOnClickListener {
+            closeDropdown(restoreFocus = false)
             currentRoom?.let { playRoom(it) }
             scheduleHudHide()
         }
@@ -117,7 +125,7 @@ class PlayerActivity : AppCompatActivity() {
         val cached = StreamRepository.latest
         if (cached != null && cached.rooms.isNotEmpty()) {
             rooms = cached.rooms.take(5)
-            buildRoomPills()
+            buildRoomCards()
             currentRoom = StreamRepository.findRoom(initialSlug)
             initPlayerAndPlay()
         } else {
@@ -126,7 +134,7 @@ class PlayerActivity : AppCompatActivity() {
                 try {
                     val fetched = StreamRepository.refresh()
                     rooms = fetched.rooms.take(5)
-                    buildRoomPills()
+                    buildRoomCards()
                     currentRoom = StreamRepository.findRoom(initialSlug)
                     initPlayerAndPlay()
                 } catch (e: Exception) {
@@ -198,12 +206,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playRoom(room: RoomStream) {
         reconnectJob?.cancel()
+        closeDropdown(restoreFocus = false)
         currentRoom = room
         audioOptions = emptyList()
         selectedAudioIndex = 0
         tvStreamStats.text = ""
         updateHudMetadata(room)
-        updateRoomPillSelection()
+        updateRoomCardsData()
         updateAudioLabel()
         showStatus("${room.display.uppercase()} · ${getString(R.string.loading_streams)}")
 
@@ -246,6 +255,7 @@ class PlayerActivity : AppCompatActivity() {
                         currentRoom = updated
                         updateHudMetadata(updated)
                     }
+                    updateRoomCardsData()
                 } catch (_: Exception) {
                     // Keep existing metadata silently
                 }
@@ -253,45 +263,74 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildRoomPills() {
+    private fun buildRoomCards() {
         roomPillsContainer.removeAllViews()
-        roomPillViews.clear()
-        val marginEndPx = (10 * resources.displayMetrics.density).toInt()
-        val padH = (16 * resources.displayMetrics.density).toInt()
-        val padV = (7 * resources.displayMetrics.density).toInt()
+        roomCardViews.clear()
+        val inflater = LayoutInflater.from(this)
+        val gapPx = dpToPx(8)
 
-        rooms.forEach { room ->
-            val pill = TextView(this).apply {
-                text = room.display.uppercase()
-                textSize = 13f
-                setTextColor(ContextCompat.getColorStateList(this@PlayerActivity, R.color.tv_pill_text))
-                setBackgroundResource(R.drawable.bg_tv_pill)
-                setPadding(padH, padV, padH, padV)
-                isFocusable = true
-                isClickable = true
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    marginEnd = marginEndPx
-                }
-                setOnClickListener {
-                    if (currentRoom?.slug != room.slug) {
-                        playRoom(room)
-                    }
-                    scheduleHudHide()
-                }
+        rooms.forEachIndexed { idx, room ->
+            val card = inflater.inflate(R.layout.item_hud_room, roomPillsContainer, false)
+            val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            if (idx > 0) lp.marginStart = gapPx
+            card.layoutParams = lp
+
+            card.setOnFocusChangeListener { v, hasFocus ->
+                v.animate()
+                    .scaleX(if (hasFocus) 1.03f else 1.0f)
+                    .scaleY(if (hasFocus) 1.03f else 1.0f)
+                    .setDuration(110L)
+                    .start()
+                v.elevation = if (hasFocus) dpToPx(8).toFloat() else 0f
             }
-            roomPillsContainer.addView(pill)
-            roomPillViews[room.slug] = pill
+
+            card.setOnClickListener {
+                closeDropdown(restoreFocus = false)
+                val latestRoom = rooms.firstOrNull { it.slug == room.slug } ?: room
+                if (currentRoom?.slug != latestRoom.slug) {
+                    playRoom(latestRoom)
+                }
+                scheduleHudHide()
+            }
+
+            roomPillsContainer.addView(card)
+            roomCardViews[room.slug] = card
         }
-        updateRoomPillSelection()
+        updateRoomCardsData()
     }
 
-    private fun updateRoomPillSelection() {
+    private fun updateRoomCardsData() {
         val activeSlug = currentRoom?.slug
-        roomPillViews.forEach { (slug, view) ->
-            view.isSelected = (slug == activeSlug)
+        rooms.forEach { room ->
+            val card = roomCardViews[room.slug] ?: return@forEach
+            card.isSelected = (room.slug == activeSlug)
+
+            val dot = card.findViewById<View>(R.id.hudRoomDot)
+            val tvRoom = card.findViewById<TextView>(R.id.tvHudCardRoom)
+            val tvTime = card.findViewById<TextView>(R.id.tvHudCardTime)
+            val tvTitle = card.findViewById<TextView>(R.id.tvHudCardTitle)
+
+            tvRoom.text = room.display
+
+            val cur = room.currentTalk
+            val next = room.nextTalk
+            if (cur != null && cur.isPause) {
+                dot.setBackgroundResource(R.drawable.bg_pause_badge)
+                tvTime.text = next?.tstart?.ifBlank { cur.tstart } ?: cur.tstart
+                tvTitle.text = if (next != null) {
+                    "${getString(R.string.next_prefix)} · ${next.title}"
+                } else {
+                    cur.title
+                }
+            } else if (cur != null) {
+                dot.setBackgroundResource(R.drawable.bg_live_badge)
+                tvTime.text = cur.tstart
+                tvTitle.text = cur.title
+            } else {
+                dot.setBackgroundResource(R.drawable.bg_live_badge)
+                tvTime.text = ""
+                tvTitle.text = getString(R.string.no_talk_info)
+            }
         }
     }
 
@@ -348,11 +387,31 @@ class PlayerActivity : AppCompatActivity() {
         updateAudioLabel()
     }
 
-    private fun cycleAudioTrack() {
+    private fun openAudioDropdown() {
+        if (dropdownPanel.visibility == View.VISIBLE && dropdownAnchor === btnAudioTrack) {
+            closeDropdown(restoreFocus = true)
+            return
+        }
+        val labels = if (audioOptions.isNotEmpty()) {
+            audioOptions.map { it.label }
+        } else {
+            listOf("Native")
+        }
+        val selected = selectedAudioIndex.coerceIn(0, labels.lastIndex)
+        openDropdown(
+            anchor = btnAudioTrack,
+            title = getString(R.string.audio_prefix),
+            items = labels,
+            selectedIndex = selected,
+        ) { index ->
+            selectAudioTrack(index)
+        }
+    }
+
+    private fun selectAudioTrack(index: Int) {
         val exo = player ?: return
-        if (audioOptions.size <= 1) return
-        selectedAudioIndex = (selectedAudioIndex + 1) % audioOptions.size
-        val opt = audioOptions[selectedAudioIndex]
+        val opt = audioOptions.getOrNull(index) ?: return
+        selectedAudioIndex = index
         val override = TrackSelectionOverride(opt.group.mediaTrackGroup, listOf(opt.trackIndex))
         exo.trackSelectionParameters = exo.trackSelectionParameters
             .buildUpon()
@@ -364,14 +423,25 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun updateAudioLabel() {
         val label = audioOptions.getOrNull(selectedAudioIndex)?.label ?: "Native"
-        btnAudioTrack.text = "${getString(R.string.audio_prefix)} : $label"
+        btnAudioTrack.text = "${getString(R.string.audio_prefix)} : $label ▾"
     }
 
-    private fun cycleQuality() {
-        val values = QualityMode.values()
-        qualityMode = values[(qualityMode.ordinal + 1) % values.size]
-        applyQualityParameters()
-        updateQualityLabel()
+    private fun openQualityDropdown() {
+        if (dropdownPanel.visibility == View.VISIBLE && dropdownAnchor === btnQuality) {
+            closeDropdown(restoreFocus = true)
+            return
+        }
+        val modes = QualityMode.values()
+        openDropdown(
+            anchor = btnQuality,
+            title = getString(R.string.quality_prefix),
+            items = modes.map { it.menuLabel },
+            selectedIndex = qualityMode.ordinal,
+        ) { index ->
+            qualityMode = modes[index]
+            applyQualityParameters()
+            updateQualityLabel()
+        }
     }
 
     private fun applyQualityParameters() {
@@ -392,7 +462,86 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateQualityLabel() {
-        btnQuality.text = "${getString(R.string.quality_prefix)} : ${qualityMode.label}"
+        btnQuality.text = "${getString(R.string.quality_prefix)} : ${qualityMode.shortLabel} ▾"
+    }
+
+    private fun openDropdown(
+        anchor: View,
+        title: String,
+        items: List<String>,
+        selectedIndex: Int,
+        onSelected: (Int) -> Unit,
+    ) {
+        dropdownAnchor = anchor
+        tvDropdownTitle.text = title
+        dropdownItemsContainer.removeAllViews()
+
+        val padH = dpToPx(12)
+        val padV = dpToPx(9)
+        val marginV = dpToPx(2)
+        val itemViews = mutableListOf<TextView>()
+
+        items.forEachIndexed { index, label ->
+            val isCurrent = (index == selectedIndex)
+            val tv = TextView(this).apply {
+                id = View.generateViewId()
+                text = if (isCurrent) "✓  $label" else "    $label"
+                textSize = 14f
+                setTextColor(ContextCompat.getColorStateList(this@PlayerActivity, R.color.tv_pill_text))
+                setBackgroundResource(R.drawable.bg_dropdown_item)
+                setPadding(padH, padV, padH, padV)
+                isFocusable = true
+                isClickable = true
+                isSelected = isCurrent
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = marginV
+                    bottomMargin = marginV
+                }
+                setOnClickListener {
+                    onSelected(index)
+                    closeDropdown(restoreFocus = true)
+                    scheduleHudHide()
+                }
+            }
+            itemViews.add(tv)
+            dropdownItemsContainer.addView(tv)
+        }
+
+        // Keep D-pad focus cleanly trapped inside the dropdown until Back or OK
+        itemViews.forEachIndexed { idx, view ->
+            view.nextFocusLeftId = view.id
+            view.nextFocusRightId = view.id
+            view.nextFocusUpId = if (idx == 0) view.id else itemViews[idx - 1].id
+            view.nextFocusDownId = if (idx == itemViews.lastIndex) view.id else itemViews[idx + 1].id
+        }
+
+        dropdownPanel.visibility = View.VISIBLE
+        dropdownPanel.post {
+            val anchorLoc = IntArray(2)
+            val hudLoc = IntArray(2)
+            anchor.getLocationInWindow(anchorLoc)
+            hudOverlay.getLocationInWindow(hudLoc)
+            val rawX = (anchorLoc[0] - hudLoc[0]).toFloat()
+            val minX = dpToPx(24).toFloat()
+            val maxX = (hudOverlay.width - dropdownPanel.width - dpToPx(24)).toFloat().coerceAtLeast(minX)
+            dropdownPanel.translationX = rawX.coerceIn(minX, maxX)
+            val focusTarget = itemViews.getOrNull(selectedIndex) ?: itemViews.firstOrNull()
+            focusTarget?.requestFocus()
+        }
+        scheduleHudHide()
+    }
+
+    private fun closeDropdown(restoreFocus: Boolean) {
+        val anchor = dropdownAnchor
+        dropdownAnchor = null
+        dropdownPanel.visibility = View.GONE
+        dropdownItemsContainer.removeAllViews()
+        if (restoreFocus && anchor != null && hudOverlay.visibility == View.VISIBLE) {
+            anchor.post { anchor.requestFocus() }
+        }
     }
 
     private fun zapRoom(delta: Int) {
@@ -406,21 +555,24 @@ class PlayerActivity : AppCompatActivity() {
     private fun showHud(focusCurrentRoom: Boolean) {
         hudOverlay.visibility = View.VISIBLE
         if (focusCurrentRoom) {
-            val pill = currentRoom?.slug?.let { roomPillViews[it] } ?: btnAudioTrack
-            pill.post { pill.requestFocus() }
+            val card = currentRoom?.slug?.let { roomCardViews[it] } ?: btnAudioTrack
+            card.post { card.requestFocus() }
         }
         scheduleHudHide()
     }
 
     private fun hideHud() {
         hudHideJob?.cancel()
+        closeDropdown(restoreFocus = false)
         hudOverlay.visibility = View.GONE
     }
 
     private fun scheduleHudHide() {
         hudHideJob?.cancel()
+        val timeout = if (dropdownPanel.visibility == View.VISIBLE) DROPDOWN_TIMEOUT_MS else HUD_TIMEOUT_MS
         hudHideJob = scope.launch {
-            delay(HUD_TIMEOUT_MS)
+            delay(timeout)
+            closeDropdown(restoreFocus = false)
             hudOverlay.visibility = View.GONE
         }
     }
@@ -433,6 +585,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun hideStatus() {
         statusBanner.visibility = View.GONE
     }
+
+    private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -453,6 +607,11 @@ class PlayerActivity : AppCompatActivity() {
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
+                    if (dropdownPanel.visibility == View.VISIBLE) {
+                        closeDropdown(restoreFocus = true)
+                        scheduleHudHide()
+                        return true
+                    }
                     if (hudOverlay.visibility == View.VISIBLE) {
                         hideHud()
                         return true
