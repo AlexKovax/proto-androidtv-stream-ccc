@@ -2,11 +2,16 @@
 <resources>
     <string name="app_name">CCC Live</string>
     <string name="main_halls">Main Halls</string>
+    <string name="tab_live">Live</string>
+    <string name="tab_replays_40c3">40C3 Replays</string>
+    <string name="open_replays_40c3">Browse 40C3 Replays</string>
     <string name="loading_streams">Loading live streams…</string>
     <string name="error_loading">Unable to load streams</string>
     <string name="retry">Retry</string>
     <string name="refresh">Refresh</string>
     <string name="live_badge">LIVE</string>
+    <string name="replay_badge">REPLAY</string>
+    <string name="watched_badge">WATCHED</string>
     <string name="pause_badge">BREAK</string>
     <string name="paused_badge">PAUSED</string>
     <string name="now_badge">NOW</string>
@@ -18,6 +23,7 @@
     <string name="quality_auto_menu">Auto (adaptive)</string>
     <string name="quality_1080_menu">1080p (Full HD)</string>
     <string name="quality_576_menu">576p (SD)</string>
+    <string name="speed_prefix">Speed</string>
     <string name="reload_live">Live</string>
     <string name="schedule_button">Schedule</string>
     <string name="schedule_loading">Loading today\'s schedule…</string>
@@ -28,5 +34,39 @@
     <string name="remaining_min">%1$d min left</string>
     <string name="remaining_less_than_min">&lt;1 min left</string>
     <string name="reconnecting">Reconnecting to stream…</string>
-    <string name="footer_hint">Arrows: pick a hall  ·  OK: watch  ·  In player: OK for halls, audio, quality &amp; schedule</string>
+    <string name="footer_hint">Arrows: pick a hall  ·  OK: watch  ·  Up: switch to 40C3 Replays</string>
+    <string name="footer_hint_replays">Arrows: browse 40C3 replays  ·  OK: play  ·  Back: return to Live</string>
+
+    <!-- 40C3 Replays Catalog -->
+    <string name="replays_loading">Loading 40C3 replays…</string>
+    <string name="replays_error">Unable to load 40C3 replays</string>
+    <string name="replays_empty">No replays match this filter.</string>
+    <string name="replays_count">%1$d talks</string>
+    <string name="filter_all">All</string>
+    <string name="filter_featured">Featured</string>
+    <string name="sort_recent">Sort: Recent</string>
+    <string name="sort_popular">Sort: Popular</string>
+    <string name="sort_chrono">Sort: Schedule</string>
+    <string name="lang_filter_all">Lang: All</string>
+    <string name="lang_filter_en">Lang: EN</string>
+    <string name="lang_filter_de">Lang: DE</string>
+    <string name="lang_filter_fr">Lang: FR</string>
+    <string name="views_short_k">%1$.1fk views</string>
+    <string name="views_short">%1$d views</string>
+
+    <!-- Replay Player -->
+    <string name="replay_loading_video">Loading 40C3 recording…</string>
+    <string name="replay_no_video">No playable video recording found for this talk.</string>
+    <string name="replay_error_video">Unable to play this recording</string>
+    <string name="replay_play">Play</string>
+    <string name="replay_pause">Pause</string>
+    <string name="replay_rewind">-30s</string>
+    <string name="replay_forward">+30s</string>
+    <string name="replay_info_button">Info</string>
+    <string name="replay_info_title">Talk Details</string>
+    <string name="replay_info_hint">Up/Down: scroll · Back: close</string>
+    <string name="replay_original_tag">Orig.</string>
+    <string name="replay_resumed_at">Resumed at %1$s</string>
+    <string name="replay_seek_back">-%1$ds</string>
+    <string name="replay_seek_forward">+%1$ds</string>
 </resources>

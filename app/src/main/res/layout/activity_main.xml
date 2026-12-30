@@ -24,6 +24,7 @@
             android:orientation="horizontal">
 
             <View
+                android:id="@+id/headerStatusDot"
                 android:layout_width="10dp"
                 android:layout_height="10dp"
                 android:layout_marginEnd="10dp"
@@ -39,15 +40,36 @@
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
+            <!-- Section Tabs: Live | 40C3 Replays -->
             <TextView
-                android:id="@+id/tvSubtitle"
+                android:id="@+id/btnTabLive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="12dp"
-                android:text="@string/main_halls"
-                android:textColor="@color/accent_emerald"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_marginStart="20dp"
+                android:background="@drawable/bg_tv_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="15dp"
+                android:paddingVertical="6dp"
+                android:text="@string/tab_live"
+                android:textColor="@color/tv_pill_text"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/btnTabReplays"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/bg_tv_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:paddingHorizontal="15dp"
+                android:paddingVertical="6dp"
+                android:text="@string/tab_replays_40c3"
+                android:textColor="@color/tv_pill_text"
+                android:textSize="13sp" />
 
             <View
                 android:layout_width="0dp"
@@ -78,7 +100,7 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <!-- Content Grid (3 + 2 Main Halls) -->
+        <!-- Main Content Area (switches between Live & Replays) -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -86,8 +108,125 @@
             android:clipChildren="false"
             android:clipToPadding="false">
 
+            <!-- LIVE SECTION: 3 + 2 Main Halls -->
+            <FrameLayout
+                android:id="@+id/liveSectionContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <LinearLayout
+                    android:id="@+id/gridContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:id="@+id/rowTop"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_marginBottom="14dp"
+                        android:layout_weight="1"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal" />
+
+                    <LinearLayout
+                        android:id="@+id/rowBottom"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp"
+                        android:layout_weight="1"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:orientation="horizontal" />
+                </LinearLayout>
+
+                <!-- Live Loading State -->
+                <LinearLayout
+                    android:id="@+id/loadingContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <ProgressBar
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:indeterminate="true" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/loading_streams"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="15sp" />
+                </LinearLayout>
+
+                <!-- Live Error State -->
+                <LinearLayout
+                    android:id="@+id/errorContainer"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvErrorMessage"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="@string/error_loading"
+                        android:textColor="@color/accent_live"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnRetry"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_tv_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="22dp"
+                            android:paddingVertical="9dp"
+                            android:text="@string/retry"
+                            android:textColor="@color/tv_pill_text"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/btnErrorOpenReplays"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="12dp"
+                            android:background="@drawable/bg_tv_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="22dp"
+                            android:paddingVertical="9dp"
+                            android:text="@string/open_replays_40c3"
+                            android:textColor="@color/tv_pill_text"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- 40C3 REPLAYS SECTION -->
             <LinearLayout
-                android:id="@+id/gridContainer"
+                android:id="@+id/replaysSectionContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipChildren="false"
@@ -95,86 +234,163 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- Filter & Sort Bar -->
                 <LinearLayout
-                    android:id="@+id/rowTop"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <HorizontalScrollView
+                        android:id="@+id/replayFilterScroll"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/replayFiltersContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingEnd="12dp" />
+                    </HorizontalScrollView>
+
+                    <TextView
+                        android:id="@+id/btnReplayLang"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_tv_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:text="@string/lang_filter_all"
+                        android:textColor="@color/tv_pill_text"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/btnReplaySort"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_tv_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:text="@string/sort_recent"
+                        android:textColor="@color/tv_pill_text"
+                        android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvReplayCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_muted"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <!-- Replays Grid / Loading / Error / Empty -->
+                <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_marginBottom="14dp"
                     android:layout_weight="1"
                     android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:orientation="horizontal" />
+                    android:clipToPadding="false">
 
-                <LinearLayout
-                    android:id="@+id/rowBottom"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipChildren="false"
-                    android:clipToPadding="false"
-                    android:orientation="horizontal" />
-            </LinearLayout>
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvReplays"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:paddingTop="4dp"
+                        android:paddingBottom="8dp"
+                        android:visibility="gone" />
 
-            <!-- Loading State -->
-            <LinearLayout
-                android:id="@+id/loadingContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:orientation="vertical">
+                    <LinearLayout
+                        android:id="@+id/replaysLoadingContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
-                <ProgressBar
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:indeterminate="true" />
+                        <ProgressBar
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:indeterminate="true" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/loading_streams"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="15sp" />
-            </LinearLayout>
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/replays_loading"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp" />
+                    </LinearLayout>
 
-            <!-- Error State -->
-            <LinearLayout
-                android:id="@+id/errorContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone">
+                    <LinearLayout
+                        android:id="@+id/replaysErrorContainer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:visibility="gone">
 
-                <TextView
-                    android:id="@+id/tvErrorMessage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/error_loading"
-                    android:textColor="@color/accent_live"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                        <TextView
+                            android:id="@+id/tvReplaysErrorMessage"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="@string/replays_error"
+                            android:textColor="@color/accent_live"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/btnRetry"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_tv_pill"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:paddingHorizontal="22dp"
-                    android:paddingVertical="9dp"
-                    android:text="@string/retry"
-                    android:textColor="@color/tv_pill_text"
-                    android:textSize="14sp" />
+                        <TextView
+                            android:id="@+id/btnReplaysRetry"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:background="@drawable/bg_tv_pill"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:paddingHorizontal="22dp"
+                            android:paddingVertical="9dp"
+                            android:text="@string/retry"
+                            android:textColor="@color/tv_pill_text"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvReplaysEmpty"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:text="@string/replays_empty"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="15sp"
+                        android:visibility="gone" />
+                </FrameLayout>
             </LinearLayout>
         </FrameLayout>
 
         <!-- Footer hint -->
         <TextView
+            android:id="@+id/tvFooterHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"

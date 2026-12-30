@@ -1,7 +1,9 @@
 package de.ccc.streamtv
 
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
@@ -10,6 +12,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,13 +28,47 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    private enum class HomeSection {
+        LIVE,
+        REPLAYS,
+    }
+
+    private enum class ReplaySortMode(val labelRes: Int) {
+        RECENT(R.string.sort_recent),
+        POPULAR(R.string.sort_popular),
+        CHRONO(R.string.sort_chrono),
+    }
+
+    private enum class ReplayLangFilter(val labelRes: Int, val langCode: String?) {
+        ALL(R.string.lang_filter_all, null),
+        EN(R.string.lang_filter_en, "eng"),
+        DE(R.string.lang_filter_de, "deu"),
+        FR(R.string.lang_filter_fr, "fra"),
+    }
+
+    private sealed class ReplayCategoryFilter(val key: String) {
+        object All : ReplayCategoryFilter("all")
+        object Featured : ReplayCategoryFilter("featured")
+        data class Day(val dayTag: String) : ReplayCategoryFilter("day:$dayTag")
+        data class Track(val trackTag: String) : ReplayCategoryFilter("track:$trackTag")
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var autoRefreshJob: Job? = null
     private var clockJob: Job? = null
+    private var replaysLoadJob: Job? = null
 
+    // Header
+    private lateinit var headerStatusDot: View
     private lateinit var tvConferenceTitle: TextView
+    private lateinit var btnTabLive: TextView
+    private lateinit var btnTabReplays: TextView
     private lateinit var tvClock: TextView
     private lateinit var btnRefresh: TextView
+    private lateinit var tvFooterHint: TextView
+
+    // Live section
+    private lateinit var liveSectionContainer: View
     private lateinit var gridContainer: LinearLayout
     private lateinit var rowTop: LinearLayout
     private lateinit var rowBottom: LinearLayout
@@ -38,18 +76,48 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorContainer: View
     private lateinit var tvErrorMessage: TextView
     private lateinit var btnRetry: TextView
+    private lateinit var btnErrorOpenReplays: TextView
+
+    // Replays section
+    private lateinit var replaysSectionContainer: View
+    private lateinit var replayFiltersContainer: LinearLayout
+    private lateinit var btnReplayLang: TextView
+    private lateinit var btnReplaySort: TextView
+    private lateinit var tvReplayCount: TextView
+    private lateinit var rvReplays: RecyclerView
+    private lateinit var replaysLoadingContainer: View
+    private lateinit var replaysErrorContainer: View
+    private lateinit var tvReplaysErrorMessage: TextView
+    private lateinit var btnReplaysRetry: TextView
+    private lateinit var tvReplaysEmpty: TextView
+
+    private lateinit var replayAdapter: ReplayGridAdapter
 
     private val cardViewsBySlug = linkedMapOf<String, View>()
     private var lastFocusedSlug: String? = null
+    private var lastFocusedReplayGuid: String? = null
     private val clockFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+    private var activeSection: HomeSection = HomeSection.LIVE
+    private var replayCategoryFilter: ReplayCategoryFilter = ReplayCategoryFilter.All
+    private var replaySortMode: ReplaySortMode = ReplaySortMode.RECENT
+    private var replayLangFilter: ReplayLangFilter = ReplayLangFilter.ALL
+    private val filterPillViews = linkedMapOf<String, TextView>()
+    private var builtFilterKeys: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        headerStatusDot = findViewById(R.id.headerStatusDot)
         tvConferenceTitle = findViewById(R.id.tvConferenceTitle)
+        btnTabLive = findViewById(R.id.btnTabLive)
+        btnTabReplays = findViewById(R.id.btnTabReplays)
         tvClock = findViewById(R.id.tvClock)
         btnRefresh = findViewById(R.id.btnRefresh)
+        tvFooterHint = findViewById(R.id.tvFooterHint)
+
+        liveSectionContainer = findViewById(R.id.liveSectionContainer)
         gridContainer = findViewById(R.id.gridContainer)
         rowTop = findViewById(R.id.rowTop)
         rowBottom = findViewById(R.id.rowBottom)
@@ -57,17 +125,158 @@ class MainActivity : AppCompatActivity() {
         errorContainer = findViewById(R.id.errorContainer)
         tvErrorMessage = findViewById(R.id.tvErrorMessage)
         btnRetry = findViewById(R.id.btnRetry)
+        btnErrorOpenReplays = findViewById(R.id.btnErrorOpenReplays)
 
-        btnRefresh.setOnClickListener { loadStreams(showSpinnerIfEmpty = false) }
-        btnRetry.setOnClickListener { loadStreams(showSpinnerIfEmpty = true) }
+        replaysSectionContainer = findViewById(R.id.replaysSectionContainer)
+        replayFiltersContainer = findViewById(R.id.replayFiltersContainer)
+        btnReplayLang = findViewById(R.id.btnReplayLang)
+        btnReplaySort = findViewById(R.id.btnReplaySort)
+        tvReplayCount = findViewById(R.id.tvReplayCount)
+        rvReplays = findViewById(R.id.rvReplays)
+        replaysLoadingContainer = findViewById(R.id.replaysLoadingContainer)
+        replaysErrorContainer = findViewById(R.id.replaysErrorContainer)
+        tvReplaysErrorMessage = findViewById(R.id.tvReplaysErrorMessage)
+        btnReplaysRetry = findViewById(R.id.btnReplaysRetry)
+        tvReplaysEmpty = findViewById(R.id.tvReplaysEmpty)
+
+        setupReplaysGrid()
+        setupListeners()
+        updateTabUi()
 
         StreamRepository.latest?.let { renderStreams(it, requestInitialFocus = true) }
+    }
+
+    private fun setupReplaysGrid() {
+        replayAdapter = ReplayGridAdapter(
+            scope = scope,
+            onEventClicked = { event ->
+                lastFocusedReplayGuid = event.guid
+                val intent = Intent(this, ReplayPlayerActivity::class.java).apply {
+                    putExtra(ReplayPlayerActivity.EXTRA_EVENT_GUID, event.guid)
+                    replayLangFilter.langCode?.let {
+                        putExtra(ReplayPlayerActivity.EXTRA_PREFERRED_LANG, it)
+                    }
+                }
+                startActivity(intent)
+            },
+            onEventFocused = { event ->
+                lastFocusedReplayGuid = event.guid
+            },
+        )
+        rvReplays.layoutManager = GridLayoutManager(this, 3)
+        rvReplays.adapter = replayAdapter
+        rvReplays.itemAnimator = null
+        val gapPx = dpToPx(12)
+        rvReplays.addItemDecoration(object : RecyclerView.ItemDecoration() {
+            override fun getItemOffsets(
+                outRect: Rect,
+                view: View,
+                parent: RecyclerView,
+                state: RecyclerView.State,
+            ) {
+                val pos = parent.getChildAdapterPosition(view)
+                if (pos == RecyclerView.NO_POSITION) return
+                val col = pos % 3
+                outRect.left = if (col == 0) 0 else gapPx / 2
+                outRect.right = if (col == 2) 0 else gapPx / 2
+                outRect.bottom = gapPx
+            }
+        })
+    }
+
+    private fun setupListeners() {
+        btnTabLive.setOnClickListener {
+            switchSection(HomeSection.LIVE, focusContent = true)
+        }
+        btnTabReplays.setOnClickListener {
+            switchSection(HomeSection.REPLAYS, focusContent = true)
+        }
+        btnRefresh.setOnClickListener {
+            if (activeSection == HomeSection.LIVE) {
+                loadStreams(showSpinnerIfEmpty = false)
+            } else {
+                loadReplays(forceRefresh = true, focusGridAfter = false)
+            }
+        }
+        btnRetry.setOnClickListener { loadStreams(showSpinnerIfEmpty = true) }
+        btnErrorOpenReplays.setOnClickListener {
+            switchSection(HomeSection.REPLAYS, focusContent = true)
+        }
+        btnReplaysRetry.setOnClickListener {
+            loadReplays(forceRefresh = true, focusGridAfter = true)
+        }
+        btnReplayLang.setOnClickListener {
+            val all = ReplayLangFilter.values()
+            replayLangFilter = all[(replayLangFilter.ordinal + 1) % all.size]
+            btnReplayLang.text = getString(replayLangFilter.labelRes)
+            applyReplaysFilterAndSort(scrollToTop = true)
+        }
+        btnReplaySort.setOnClickListener {
+            val all = ReplaySortMode.values()
+            replaySortMode = all[(replaySortMode.ordinal + 1) % all.size]
+            btnReplaySort.text = getString(replaySortMode.labelRes)
+            applyReplaysFilterAndSort(scrollToTop = true)
+        }
+    }
+
+    private fun switchSection(section: HomeSection, focusContent: Boolean) {
+        val changed = (activeSection != section)
+        activeSection = section
+        updateTabUi()
+
+        if (section == HomeSection.LIVE) {
+            if (cardViewsBySlug.isEmpty()) {
+                loadStreams(showSpinnerIfEmpty = true)
+            } else if (focusContent) {
+                val target = lastFocusedSlug?.let { cardViewsBySlug[it] } ?: cardViewsBySlug.values.firstOrNull()
+                target?.post { target.requestFocus() }
+            }
+            if (changed) startAutoRefresh()
+        } else {
+            autoRefreshJob?.cancel()
+            val cached = ReplaysRepository.latestCatalog
+            if (cached != null) {
+                renderReplaysCatalog(cached, focusGridAfter = focusContent)
+            } else {
+                loadReplays(forceRefresh = false, focusGridAfter = focusContent)
+            }
+        }
+    }
+
+    private fun updateTabUi() {
+        val isLive = activeSection == HomeSection.LIVE
+        btnTabLive.isSelected = isLive
+        btnTabReplays.isSelected = !isLive
+
+        headerStatusDot.setBackgroundResource(
+            if (isLive) R.drawable.bg_live_badge else R.drawable.bg_replay_badge
+        )
+        liveSectionContainer.visibility = if (isLive) View.VISIBLE else View.GONE
+        replaysSectionContainer.visibility = if (isLive) View.GONE else View.VISIBLE
+        tvFooterHint.setText(if (isLive) R.string.footer_hint else R.string.footer_hint_replays)
+
+        if (!isLive) {
+            val replayTitle = ReplaysRepository.latestCatalog?.title
+            if (!replayTitle.isNullOrBlank()) {
+                tvConferenceTitle.text = replayTitle
+            }
+        } else {
+            val liveTitle = StreamRepository.latest?.conferenceTitle
+            if (!liveTitle.isNullOrBlank()) {
+                tvConferenceTitle.text = liveTitle
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         startClock()
-        startAutoRefresh()
+        if (activeSection == HomeSection.LIVE) {
+            startAutoRefresh()
+        } else if (ReplaysRepository.latestCatalog != null) {
+            // Refresh watch progress bars after returning from ReplayPlayerActivity
+            replayAdapter.notifyDataSetChanged()
+        }
     }
 
     override fun onPause() {
@@ -86,7 +295,9 @@ class MainActivity : AppCompatActivity() {
         clockJob = scope.launch {
             while (isActive) {
                 tvClock.text = clockFormat.format(Date())
-                refreshProgressBarsOnly()
+                if (activeSection == HomeSection.LIVE) {
+                    refreshProgressBarsOnly()
+                }
                 delay(15_000L)
             }
         }
@@ -111,8 +322,8 @@ class MainActivity : AppCompatActivity() {
             }
             try {
                 val data = StreamRepository.refresh()
-                val hadCards = cardViewsBySlug.isEmpty().not()
-                renderStreams(data, requestInitialFocus = !hadCards)
+                val hadCards = cardViewsBySlug.isNotEmpty()
+                renderStreams(data, requestInitialFocus = !hadCards && activeSection == HomeSection.LIVE)
                 // Warm up today's schedule cache in the background for instant opening in player
                 if (data.scheduleUrl.isNotBlank()) {
                     scope.launch {
@@ -129,14 +340,202 @@ class MainActivity : AppCompatActivity() {
                     gridContainer.visibility = View.GONE
                     errorContainer.visibility = View.VISIBLE
                     tvErrorMessage.text = "${getString(R.string.error_loading)}\n${e.message ?: ""}".trim()
-                    btnRetry.requestFocus()
+                    if (activeSection == HomeSection.LIVE) {
+                        btnErrorOpenReplays.requestFocus()
+                    }
                 }
             }
         }
     }
 
+    private fun loadReplays(forceRefresh: Boolean, focusGridAfter: Boolean) {
+        replaysLoadJob?.cancel()
+        replaysLoadJob = scope.launch {
+            val hadCatalog = ReplaysRepository.latestCatalog != null
+            if (!hadCatalog) {
+                replaysLoadingContainer.visibility = View.VISIBLE
+                replaysErrorContainer.visibility = View.GONE
+                rvReplays.visibility = View.GONE
+                tvReplaysEmpty.visibility = View.GONE
+            }
+            try {
+                val catalog = ReplaysRepository.getCatalog(forceRefresh = forceRefresh)
+                renderReplaysCatalog(catalog, focusGridAfter = focusGridAfter)
+            } catch (e: Exception) {
+                if (ReplaysRepository.latestCatalog == null) {
+                    replaysLoadingContainer.visibility = View.GONE
+                    rvReplays.visibility = View.GONE
+                    tvReplaysEmpty.visibility = View.GONE
+                    replaysErrorContainer.visibility = View.VISIBLE
+                    tvReplaysErrorMessage.text = "${getString(R.string.replays_error)}\n${e.message ?: ""}".trim()
+                    if (activeSection == HomeSection.REPLAYS) {
+                        btnReplaysRetry.requestFocus()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderReplaysCatalog(catalog: ReplayCatalog, focusGridAfter: Boolean) {
+        if (activeSection == HomeSection.REPLAYS && catalog.title.isNotBlank()) {
+            tvConferenceTitle.text = catalog.title
+        }
+        replaysLoadingContainer.visibility = View.GONE
+        replaysErrorContainer.visibility = View.GONE
+
+        buildReplayFilterPills(catalog)
+        applyReplaysFilterAndSort(scrollToTop = false)
+
+        if (focusGridAfter && activeSection == HomeSection.REPLAYS) {
+            rvReplays.post {
+                val first = rvReplays.findViewHolderForAdapterPosition(0)?.itemView
+                if (first != null) {
+                    first.requestFocus()
+                } else {
+                    btnTabReplays.requestFocus()
+                }
+            }
+        }
+    }
+
+    private fun buildReplayFilterPills(catalog: ReplayCatalog) {
+        val filters = mutableListOf<Pair<ReplayCategoryFilter, String>>()
+        filters.add(ReplayCategoryFilter.All to getString(R.string.filter_all))
+        if (catalog.events.any { it.promoted }) {
+            filters.add(ReplayCategoryFilter.Featured to getString(R.string.filter_featured))
+        }
+
+        // Day filters sorted naturally (Day 1, Day 2, Day 3, Day 4)
+        val days = catalog.events
+            .map { it.dayTag }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sortedBy { it.filter(Char::isDigit).toIntOrNull() ?: 99 }
+        days.forEach { day ->
+            filters.add(ReplayCategoryFilter.Day(day) to formatDayLabel(day))
+        }
+
+        // Track filters sorted by frequency descending (at least 3 talks)
+        val trackCounts = catalog.events
+            .map { it.trackTag }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .filter { it.value >= 3 }
+            .sortedByDescending { it.value }
+        trackCounts.forEach { (track, _) ->
+            filters.add(ReplayCategoryFilter.Track(track) to shortTrackLabel(track))
+        }
+
+        val keys = filters.map { it.first.key }
+        if (keys == builtFilterKeys) {
+            updateFilterPillSelection()
+            return
+        }
+        builtFilterKeys = keys
+
+        replayFiltersContainer.removeAllViews()
+        filterPillViews.clear()
+        val padH = dpToPx(12)
+        val padV = dpToPx(5)
+        val marginEnd = dpToPx(8)
+
+        filters.forEach { (filter, label) ->
+            val pill = TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.tv_pill_text))
+                setBackgroundResource(R.drawable.bg_tv_pill)
+                setPadding(padH, padV, padH, padV)
+                isFocusable = true
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    this.marginEnd = marginEnd
+                }
+                setOnClickListener {
+                    replayCategoryFilter = filter
+                    updateFilterPillSelection()
+                    applyReplaysFilterAndSort(scrollToTop = true)
+                }
+            }
+            replayFiltersContainer.addView(pill)
+            filterPillViews[filter.key] = pill
+        }
+        updateFilterPillSelection()
+    }
+
+    private fun updateFilterPillSelection() {
+        val activeKey = replayCategoryFilter.key
+        filterPillViews.forEach { (key, view) ->
+            view.isSelected = (key == activeKey)
+        }
+    }
+
+    private fun applyReplaysFilterAndSort(scrollToTop: Boolean) {
+        val events = ReplaysRepository.latestCatalog?.events ?: return
+
+        val byCategory = when (val f = replayCategoryFilter) {
+            ReplayCategoryFilter.All -> events
+            ReplayCategoryFilter.Featured -> events.filter { it.promoted }
+            is ReplayCategoryFilter.Day -> events.filter { it.dayTag.equals(f.dayTag, ignoreCase = true) }
+            is ReplayCategoryFilter.Track -> events.filter { it.trackTag.equals(f.trackTag, ignoreCase = true) }
+        }
+
+        val langCode = replayLangFilter.langCode
+        val byLang = if (langCode != null) {
+            byCategory.filter { it.hasLanguage(langCode) }
+        } else {
+            byCategory
+        }
+
+        val sorted = when (replaySortMode) {
+            ReplaySortMode.RECENT -> byLang.sortedWith(
+                compareByDescending<ReplayEvent> { it.releaseEpochSec }
+                    .thenByDescending { it.dateEpochSec }
+            )
+            ReplaySortMode.POPULAR -> byLang.sortedByDescending { it.viewCount }
+            ReplaySortMode.CHRONO -> byLang.sortedBy { it.dateEpochSec }
+        }
+
+        tvReplayCount.text = getString(R.string.replays_count, sorted.size)
+        replayAdapter.submitList(sorted)
+
+        if (sorted.isEmpty()) {
+            rvReplays.visibility = View.GONE
+            tvReplaysEmpty.visibility = View.VISIBLE
+        } else {
+            tvReplaysEmpty.visibility = View.GONE
+            rvReplays.visibility = View.VISIBLE
+            if (scrollToTop) {
+                rvReplays.scrollToPosition(0)
+            }
+        }
+    }
+
+    private fun formatDayLabel(dayTag: String): String {
+        val num = dayTag.filter(Char::isDigit).toIntOrNull() ?: return dayTag
+        val isFrench = Locale.getDefault().language.equals("fr", ignoreCase = true)
+        return if (isFrench) "Jour $num" else "Day $num"
+    }
+
+    private fun shortTrackLabel(track: String): String {
+        return when (track.lowercase(Locale.US)) {
+            "security and hacking" -> "Security"
+            "ethics, society and politics" -> "Ethics & Politics"
+            "art, culture and beauty" -> "Art & Culture"
+            "chaos community creations" -> "Community"
+            else -> track
+        }
+    }
+
     private fun renderStreams(data: ConferenceStreams, requestInitialFocus: Boolean) {
-        tvConferenceTitle.text = data.conferenceTitle
+        if (activeSection == HomeSection.LIVE) {
+            tvConferenceTitle.text = data.conferenceTitle
+        }
         loadingContainer.visibility = View.GONE
         errorContainer.visibility = View.GONE
         gridContainer.visibility = View.VISIBLE
@@ -300,6 +699,16 @@ class MainActivity : AppCompatActivity() {
         if (remMin == null || remMin <= 0) return null
         return if (remMin == 1) getString(R.string.remaining_less_than_min)
         else getString(R.string.remaining_min, remMin)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (activeSection == HomeSection.REPLAYS) {
+                switchSection(HomeSection.LIVE, focusContent = true)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
